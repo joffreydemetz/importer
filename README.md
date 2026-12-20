@@ -4,6 +4,13 @@ Spreadsheet import (xlsx / csv / ods) built on [PhpSpreadsheet](https://github.c
 
 Reads the active worksheet of an uploaded file into an array of field-keyed rows. The first row is the header, and each value is coerced to its column type (string / int / bool / url / date).
 
+## Requirements
+
+- PHP 8.2 or higher (tested on PHP 8.2 to 8.6)
+- `phpoffice/phpspreadsheet` ^5.10 (every earlier release has published advisories)
+
+## Usage
+
 ```php
 use JDZ\Importer\Importer;
 
@@ -11,7 +18,23 @@ $rows = (new Importer())->parse('/tmp/upload.xlsx');
 // [ ['name' => 'Doe', 'email' => 'doe@example.com'], … ]
 ```
 
-Header labels become the field names by default. Subclass `getColumns()` to map the sheet onto your own fields and types:
+Pass a path on the server (an upload's `tmp_name`), never a file name sent by the client; a
+path holding a NUL byte throws a `\ValueError`.
+
+Only xlsx, ods and csv are read: any other file is refused with PhpSpreadsheet's reader
+exception (a text file, HTML included, is read as csv). Override `getReaders()` to add a
+format, and call `load()` when a subclass needs to open the file itself:
+
+```php
+protected function getReaders(): array
+{
+    return [...parent::getReaders(), \PhpOffice\PhpSpreadsheet\IOFactory::READER_XLS];
+}
+```
+
+Header labels become the field names by default (a blank label is the field `''`; two equal
+labels share one field, the last column wins). Override `getColumns()` to map the sheet onto
+your own fields and types:
 
 ```php
 class MembersImporter extends Importer
@@ -28,7 +51,13 @@ class MembersImporter extends Importer
 }
 ```
 
-Coercions: `bool` reads `1` or `X` (yields `1`/`0`), `url` forces `https://`, `date` normalizes `dd/mm/yyyy` and `dd-mm-yyyy` to `Y-m-d` (anything unparseable becomes an empty string).
+Every value is trimmed (spaces, tabs, line breaks, NUL, vertical tab and form feed), then
+coerced: `int` casts like PHP (`'12abc'` → `12`), `bool` reads `1` or `X` (yields `1`/`0`),
+`url` gets `https://` (added when there is no scheme; an `http://` scheme, in any case,
+becomes `https://`), `date` normalizes `dd/mm/yyyy`, `dd-mm-yyyy` and `yyyy-mm-dd` to `Y-m-d`
+(an Excel date cell is read from its serial; anything unparseable, or an impossible day such
+as `31/02/2024`, becomes an empty string). A missing cell takes the column's `default`, which
+goes through the same steps.
 
 ## Install
 
@@ -41,3 +70,7 @@ composer require jdz/importer
 ```
 composer test
 ```
+
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md); [UPGRADE.md](UPGRADE.md) lists what 2.0.0 changes.

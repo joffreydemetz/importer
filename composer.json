@@ -2,7 +2,7 @@
     "name": "jdz/importer",
     "type": "library",
     "description": "Spreadsheet import (xlsx / csv / ods) on top of PhpSpreadsheet",
-    "keywords": ["JDZ", "import", "spreadsheet", "xlsx", "csv"],
+    "keywords": ["JDZ", "import", "spreadsheet", "xlsx", "ods", "csv"],
     "homepage": "https://jdz.joffreydemetz.com/importer",
     "license": "MIT",
     "authors": [
@@ -15,7 +15,7 @@
     ],
     "require": {
         "php": ">=8.2",
-        "phpoffice/phpspreadsheet": "^4.1 || ^5.0"
+        "phpoffice/phpspreadsheet": "^5.10"
     },
     "require-dev": {
         "phpunit/phpunit": "^11.0"

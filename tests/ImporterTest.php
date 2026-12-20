@@ -166,6 +166,32 @@ class ImporterTest extends TestCase
         ], array_column($rows, 'site'));
     }
 
+    /** 1.1.0: the scheme is matched in any case, and only the scheme is rewritten */
+    public function testUrlRewritesTheSchemeOnly(): void
+    {
+        $path = $this->sheetFile([
+            ['site'],
+            ['HTTP://example.com'],
+            ['Https://example.com'],
+            ['https://a.tld/?next=http://b.tld'],
+            ['http://a.tld/?next=http://b.tld'],
+        ]);
+
+        $importer = new class extends Importer {
+            protected function getColumns(): array
+            {
+                return [(object)['field' => 'site', 'type' => 'url']];
+            }
+        };
+
+        $this->assertSame([
+            'https://example.com',
+            'Https://example.com',
+            'https://a.tld/?next=http://b.tld',
+            'https://a.tld/?next=http://b.tld',
+        ], array_column($importer->parse($path), 'site'));
+    }
+
     public function testDateNormalization(): void
     {
         // the id column keeps the blank-day row from being trimmed as empty
@@ -197,6 +223,42 @@ class ImporterTest extends TestCase
             '',
             '',
         ], array_column($rows, 'day'));
+    }
+
+    /** 1.1.0: a day or month out of range is unparseable, so empty (99/99/2024 gave 2024-99-99) */
+    public function testAnImpossibleDateIsEmpty(): void
+    {
+        $path = $this->sheetFile([
+            ['id', 'day'],
+            ['1', '99/99/2024'],
+            ['2', '31/02/2024'],
+            ['3', '2024-13-01'],
+            ['4', '29/02/2024'],
+            ['5', '29-02-2023'],
+        ]);
+
+        $this->assertSame(['', '', '', '2024-02-29', ''], array_column(self::dayImporter()->parse($path), 'day'));
+    }
+
+    /** the default of a date column goes through the same normalisation */
+    public function testADateDefaultIsNormalised(): void
+    {
+        $path = $this->sheetFile([
+            ['id', 'day'],
+            ['1'],
+        ]);
+
+        $importer = new class extends Importer {
+            protected function getColumns(): array
+            {
+                return [
+                    (object)['field' => 'id'],
+                    (object)['field' => 'day', 'type' => 'date', 'default' => '31/01/2024'],
+                ];
+            }
+        };
+
+        $this->assertSame('2024-01-31', $importer->parse($path)[0]['day']);
     }
 
     public function testMissingCellFallsBackToDefault(): void
@@ -251,6 +313,78 @@ class ImporterTest extends TestCase
         $rows = (new Importer())->parse($path);
 
         $this->assertSame(['name' => 'Doe', 'email' => 'doe@example.com'], $rows[0]);
+    }
+
+    /** 1.1.0: a blank header cell is the field '' on every PHP version (null as a key is deprecated on 8.5) */
+    public function testABlankHeaderCellIsAnEmptyFieldName(): void
+    {
+        $path = $this->sheetFile([
+            ['name', null, 'email'],
+            ['Doe', 'x', 'doe@example.com'],
+        ]);
+
+        $this->assertSame(['name' => 'Doe', '' => 'x', 'email' => 'doe@example.com'], (new Importer())->parse($path)[0]);
+    }
+
+    /** 1.1.0: a form feed around a value is trimmed on every PHP version (8.6's trim() does) */
+    public function testAFormFeedAroundAValueIsTrimmed(): void
+    {
+        $path = $this->tmpPath('csv');
+        file_put_contents($path, "name,city\n\"\fDoe\f\",Paris\n");
+
+        $this->assertSame(['name' => 'Doe', 'city' => 'Paris'], (new Importer())->parse($path)[0]);
+    }
+
+    /** 1.1.0: xlsx, ods and csv only (every PhpSpreadsheet reader was tried) */
+    public function testAnXlsFileIsRefused(): void
+    {
+        $path = $this->sheetFile([['name'], ['Doe']], 'Xls');
+
+        $this->expectException(\PhpOffice\PhpSpreadsheet\Reader\Exception::class);
+        (new Importer())->parse($path);
+    }
+
+    /** 1.1.0: an HTML file is plain text to the csv reader, never parsed as an HTML table */
+    public function testAnHtmlFileIsNotReadAsATable(): void
+    {
+        $path = $this->sheetFile([['name'], ['Doe']], 'Html');
+
+        $rows = (new Importer())->parse($path);
+
+        $this->assertNotSame([['name' => 'Doe']], $rows);
+        $this->assertArrayHasKey('<!DOCTYPE', $rows[0]);
+    }
+
+    public function testOdsIsRead(): void
+    {
+        $path = $this->sheetFile([['name'], ['Doe']], 'Ods');
+
+        $this->assertSame([['name' => 'Doe']], (new Importer())->parse($path));
+    }
+
+    /** 1.1.0: a subclass can widen the formats */
+    public function testASubclassCanAddAReader(): void
+    {
+        $path = $this->sheetFile([['name'], ['Doe']], 'Xls');
+
+        $importer = new class extends Importer {
+            protected function getReaders(): array
+            {
+                return [...parent::getReaders(), IOFactory::READER_XLS];
+            }
+        };
+
+        $this->assertSame([['name' => 'Doe']], $importer->parse($path));
+    }
+
+    /** 1.1.0: refused on every PHP version (8.6 threw a ValueError from inside PhpSpreadsheet) */
+    public function testAPathWithANulByteIsRefused(): void
+    {
+        $path = $this->sheetFile([['name'], ['Doe']]);
+
+        $this->expectException(\ValueError::class);
+        $this->expectExceptionMessage('The spreadsheet path holds a NUL byte');
+        (new Importer())->parse($path . "\0.csv");
     }
 
     public function testEmptySheetReturnsNoRows(): void
