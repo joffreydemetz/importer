@@ -6,7 +6,7 @@ Reads the active worksheet of an uploaded file into an array of field-keyed rows
 
 ## Requirements
 
-- PHP 8.2 or higher (tested on PHP 8.2 to 8.6)
+- PHP 8.5 or higher (tested on 8.5 and 8.6); on PHP 8.2 to 8.4, use the 1.1 line (`^1.1`)
 - `phpoffice/phpspreadsheet` ^5.10 (every earlier release has published advisories)
 
 ## Usage
@@ -37,22 +37,28 @@ labels share one field, the last column wins). Override `getColumns()` to map th
 your own fields and types:
 
 ```php
+use JDZ\Importer\Column;
+use JDZ\Importer\ColumnType;
+
 class MembersImporter extends Importer
 {
     protected function getColumns(): array
     {
         return [
-            (object)['field' => 'name'],
-            (object)['field' => 'active',  'type' => 'bool',  'default' => 0],
-            (object)['field' => 'website', 'type' => 'url'],
-            (object)['field' => 'joined',  'type' => 'date'],
+            new Column('name'),
+            new Column('active', ColumnType::Bool),
+            new Column('website', ColumnType::Url),
+            new Column('joined', ColumnType::Date, default: '01/01/2026'),
         ];
     }
 }
 ```
 
+An object `{field, type?, default?}` with the name of the type (`string`, `int`, `bool`, `url`,
+`date`) does as well. Any other type is refused.
+
 Every value is trimmed (spaces, tabs, line breaks, NUL, vertical tab and form feed), then
-coerced: `int` casts like PHP (`'12abc'` → `12`), `bool` reads `1` or `X` (yields `1`/`0`),
+coerced: `int` casts like PHP (`'12abc'` → `12`), `bool` is `true` for `1` or `X`, else `false`,
 `url` gets `https://` (added when there is no scheme; an `http://` scheme, in any case,
 becomes `https://`), `date` normalizes `dd/mm/yyyy`, `dd-mm-yyyy` and `yyyy-mm-dd` to `Y-m-d`
 (an Excel date cell is read from its serial; anything unparseable, or an impossible day such
@@ -73,4 +79,4 @@ composer test
 
 ## Changelog
 
-See [CHANGELOG.md](CHANGELOG.md); [UPGRADE.md](UPGRADE.md) lists what 2.0.0 changes.
+See [CHANGELOG.md](CHANGELOG.md); [UPGRADE.md](UPGRADE.md) shows how to move from 1.x to 2.0.0.

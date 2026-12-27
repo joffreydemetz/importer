@@ -2,6 +2,20 @@
 
 All notable changes to `jdz/importer`. Versions follow [semantic versioning](https://semver.org/).
 
+## 2.0.0 — 2026-12-27
+
+PHP >= 8.5, tested on 8.5 and 8.6. The 1.1 line stays open for fixes on PHP 8.2 to 8.4. How to move:
+[UPGRADE.md](UPGRADE.md).
+
+- **Added**: `Column` and the `ColumnType` enum, to declare columns. An object `{field, type?, default?}`
+  still works, and is no longer changed by `parse()`.
+- **Changed**: a `bool` column gives `true` or `false`; it gave `1` or `0`.
+- **Changed**: an unknown column type, or a column without a field, is refused with a `\ValueError`. The
+  type was read as text.
+- **Changed**: `cleanValue()` receives the text of the cell and a `Column`.
+- **Changed**: `parse()`'s parameter is named `$path`.
+- `declare(strict_types=1)`; PHPUnit 13.
+
 ## 1.1.0 — 2026-12-20
 
 PHP 8.2 to 8.6 compatibility; still `php >=8.2`. Read [UPGRADE.md](UPGRADE.md) for what 2.0.0 changes.

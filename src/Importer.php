@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 /**
  * (c) Joffrey Demetz <joffrey.demetz@gmail.com>
  *
@@ -23,6 +25,12 @@ use PhpOffice\PhpSpreadsheet\Spreadsheet;
 class Importer
 {
     /**
+     * Trimmed around a value: trim()'s default list plus the form feed, which PHP 8.6 strips
+     * by default and 8.5 does not — the same text on every version.
+     */
+    private const string WHITESPACE = " \n\r\t\v\0\f";
+
+    /**
      * Parse a spreadsheet file: xlsx, ods or csv (see getReaders()), the format sniffed by
      * PhpSpreadsheet.
      *
@@ -30,84 +38,54 @@ class Importer
      * subclass declares them, otherwise from the header labels themselves (a blank
      * label is the field `''`; two equal labels share one field, the last column wins).
      *
-     * @param string $tmpfile  A path on the server (an upload's tmp_name), never a name sent
-     *                         by the client
+     * @param string $path  A path on the server (an upload's tmp_name), never a name sent by the
+     *                      client
      * @return list<array<string, mixed>>  one row per sheet row after the header
-     * @throws \ValueError  when the path holds a NUL byte
+     * @throws \ValueError  when the path holds a NUL byte, or a column has an unknown type
      * @throws \PhpOffice\PhpSpreadsheet\Reader\Exception  when the file cannot be read as
      *                                                     one of the formats
      */
-    public function parse(string $tmpfile): array
+    public function parse(string $path): array
     {
-        $spreadsheet = $this->load($tmpfile);
-        $sheet = $spreadsheet->getActiveSheet();
+        $sheet = $this->load($path)->getActiveSheet();
+
+        // keyed by sheet row number, then by column letter
         $data = $sheet->toArray(null, true, true, true);
 
+        $firstRow = array_key_first($data);
+
+        if (null === $firstRow) {
+            return [];
+        }
+
+        $header = $data[$firstRow];
+        unset($data[$firstRow]);
+
+        // without declared columns, one per header cell (a blank one is null)
+        $columns = array_map(Column::from(...), array_values($this->getColumns()))
+            ?: array_map(fn(mixed $label): Column => new Column(self::text($label)), array_values($header));
+
         $rows = [];
-
-        if (empty($data)) {
-            return $rows;
-        }
-
-        // rows stay keyed by their sheet row number (array_shift() would renumber them)
-        $_columns = reset($data);
-        unset($data[key($data)]);
-
-        if (!($columns = $this->getColumns())) {
-            $columns = [];
-            foreach ($_columns as $column) {
-                // a blank header cell is null: the field '' on every PHP version (null as an
-                // array key is deprecated on 8.5)
-                $columns[] = (object) ['field' => (string) $column];
-            }
-        }
-
-        foreach ($columns as $column) {
-            if (!isset($column->default)) {
-                $column->default = '';
-            }
-            if (!isset($column->type)) {
-                $column->type = 'string';
-            }
-        }
 
         foreach ($data as $rowNumber => $dataRow) {
             $row = [];
 
-            for ($c = 0, $cn = count($columns); $c < $cn; $c++) {
-                $letter = Coordinate::stringFromColumnIndex($c + 1);
+            foreach ($columns as $index => $column) {
+                $letter = Coordinate::stringFromColumnIndex($index + 1);
 
-                $value = $dataRow[$letter] ?? $columns[$c]->default;
-                // the form feed trimmed on every PHP version (8.6's trim() strips it, 8.2-8.5 did not)
-                $value = trim((string) $value, " \n\r\t\v\0\f");
+                $value = trim(self::text($dataRow[$letter] ?? $column->default), self::WHITESPACE);
 
                 // a date cell is read from its serial: its formatted value follows the cell's
                 // number format (Excel's built-in date format renders 03-05-24, month first)
-                if ('date' === $columns[$c]->type && isset($dataRow[$letter])) {
+                if (ColumnType::Date === $column->type && isset($dataRow[$letter])) {
                     $cell = $sheet->getCell($letter . $rowNumber);
-                    if (is_numeric($cell->getValue()) && Date::isDateTime($cell)) {
-                        $value = Date::excelToDateTimeObject((float) $cell->getValue())->format('Y-m-d');
+                    $serial = $cell->getValue();
+                    if (is_numeric($serial) && Date::isDateTime($cell)) {
+                        $value = Date::excelToDateTimeObject((float) $serial)->format('Y-m-d');
                     }
                 }
 
-                switch ($columns[$c]->type) {
-                    case 'int':
-                        $value = (int) $value;
-                        break;
-
-                    case 'bool':
-                        $value = 1 === intval($value) || 'X' === strtoupper($value);
-                        break;
-
-                    case 'url':
-                    case 'string':
-                    case 'date':
-                    default:
-                        $value = (string) $value;
-                        break;
-                }
-
-                $row[$columns[$c]->field] = $this->cleanValue($value, $columns[$c]);
+                $row[$column->field] = $this->cleanValue($value, $column);
             }
 
             $rows[] = $row;
@@ -125,8 +103,8 @@ class Importer
      */
     protected function load(string $path): Spreadsheet
     {
-        // refused on every PHP version (8.6 threw a ValueError from inside PhpSpreadsheet,
-        // 8.2-8.5 a reader exception)
+        // refused on every PHP version (8.6 throws it from inside PhpSpreadsheet, 8.5 a
+        // reader exception)
         if (\str_contains($path, "\0")) {
             throw new \ValueError('The spreadsheet path holds a NUL byte');
         }
@@ -135,8 +113,7 @@ class Importer
     }
 
     /**
-     * The formats read: xlsx, ods, csv (every PhpSpreadsheet reader was tried, Html and
-     * Xml included). Override to widen the list, e.g. with IOFactory::READER_XLS.
+     * The formats read: xlsx, ods, csv. Override to widen the list, e.g. with IOFactory::READER_XLS.
      *
      * @return list<string>  IOFactory::READER_* names
      */
@@ -146,11 +123,10 @@ class Importer
     }
 
     /**
-     * Declared columns, in sheet order — \stdClass{field, type?, default?}.
+     * Declared columns, in sheet order: Column objects, or objects `{field, type?, default?}`.
+     * None: the header labels are the fields.
      *
-     * type: `string` (default), `int`, `bool` (1 for 1 or X, else 0), `url`, `date`.
-     *
-     * @return list<\stdClass>
+     * @return array<object>
      */
     protected function getColumns(): array
     {
@@ -158,48 +134,47 @@ class Importer
     }
 
     /**
-     * The last step of a value, by column type: `url` gets `https://` (added when there is
-     * no scheme, replacing `http://`), `bool` is 1 or 0, `date` is `Y-m-d` from dd/mm/yyyy,
-     * dd-mm-yyyy or yyyy-mm-dd (anything else, or an impossible day, is `''`).
+     * The value of a cell from its trimmed text, by column type (see ColumnType).
      */
-    protected function cleanValue(mixed $value, \stdClass $column): mixed
+    protected function cleanValue(string $value, Column $column): mixed
     {
-        if ('url' === $column->type) {
-            // the scheme in any case (HTTP://x became https://HTTP://x)
-            if ('' !== $value && !preg_match("/^https?:\/\//i", $value)) {
-                $value = 'https://' . $value;
-            }
+        return match ($column->type) {
+            ColumnType::String => $value,
+            ColumnType::Int => (int) $value,
+            ColumnType::Bool => 1 === (int) $value || 'X' === strtoupper($value),
+            ColumnType::Url => self::url($value),
+            ColumnType::Date => self::date($value),
+        };
+    }
 
-            // the scheme only (every http:// in the URL was rewritten, query included)
-            return preg_replace('#^http://#i', 'https://', $value);
+    private static function url(string $value): string
+    {
+        if ('' === $value) {
+            return '';
         }
 
-        if ('bool' === $column->type) {
-            return 1 === intval($value) ? 1 : 0;
+        // the scheme in any case, and the scheme only (not an http:// in the query)
+        return preg_match('#^https://#i', $value)
+            ? $value
+            : 'https://' . preg_replace('#^http://#i', '', $value);
+    }
+
+    private static function date(string $value): string
+    {
+        if (preg_match('#^(\d{2})([/-])(\d{2})\2(\d{4}).*$#', $value, $m)) {
+            [, $day, , $month, $year] = $m;
+        } elseif (preg_match('/^(\d{4})-(\d{2})-(\d{2}).*$/', $value, $m)) {
+            [, $year, $month, $day] = $m;
+        } else {
+            return '';
         }
 
-        if ('date' === $column->type) {
-            if ('' !== $value) {
-                if (preg_match("/^(\d{2})\/(\d{2})\/(\d{4}).*$/", $value, $m)) {
-                    $value = $m[3] . '-' . $m[2] . '-' . $m[1];
-                } elseif (preg_match("/^(\d{2})-(\d{2})-(\d{4}).*$/", $value, $m)) {
-                    $value = $m[3] . '-' . $m[2] . '-' . $m[1];
-                } elseif (preg_match("/^(\d{4})-(\d{2})-(\d{2}).*$/", $value, $m)) {
-                    $value = $m[1] . '-' . $m[2] . '-' . $m[3];
-                } else {
-                    $value = '';
-                }
+        return checkdate((int) $month, (int) $day, (int) $year) ? $year . '-' . $month . '-' . $day : '';
+    }
 
-                // a real day (99/99/2024 gave 2024-99-99)
-                if ('' !== $value) {
-                    [$year, $month, $day] = explode('-', $value);
-                    if (!checkdate((int) $month, (int) $day, (int) $year)) {
-                        $value = '';
-                    }
-                }
-            }
-        }
-
-        return $value;
+    /** A cell or a default as text, '' for null and for what has no text. */
+    private static function text(mixed $value): string
+    {
+        return is_scalar($value) || $value instanceof \Stringable ? (string) $value : '';
     }
 }

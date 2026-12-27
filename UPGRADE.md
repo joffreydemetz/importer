@@ -2,23 +2,36 @@
 
 ## From 1.x to 2.0.0
 
-2.0.0 requires **PHP 8.5**. Until you move, stay on `^1.1`: 1.1.0 runs on PHP 8.2 to 8.6 without a
-deprecation and keeps receiving fixes on the `1.1` branch.
+2.0.0 requires **PHP 8.5** and runs on 8.6. On PHP 8.2 to 8.4, stay on the 1.1 line (`^1.1`): it still gets
+fixes. If you declare no `bool` column, `parse()` gives the same rows.
 
-### Requirements
+### `bool` columns
 
-- `"php": ">=8.5"`; the test suite moves to PHPUnit 13.
+They give `true` or `false` instead of `1` or `0`. Code that compares with `=== 1` must change; a `(int)`
+cast gives the old value.
 
-### Strict types
+### Column types
 
-`src/Importer.php` declares `strict_types=1`. Your own calls are not affected: strict mode follows
-the file that makes the call. An override of `cleanValue()` declared in a strict file must not pass
-a non-string to a string function.
+- `string`, `int`, `bool`, `url` and `date` exist. Any other name is a `\ValueError` when the file is parsed;
+  1.x read it as text.
+- `getColumns()` may return `Column` objects. The objects `{field, type?, default?}` still work.
 
-### Planned changes
+```php
+// 1.x, still fine
+(object) ['field' => 'joined', 'type' => 'date'];
+// 2.0.0
+new Column('joined', ColumnType::Date);
+```
 
-- **Typed columns**: `getColumns()` returns readonly `Column` objects (`field`, `type`, `default`)
-  instead of `\stdClass`, and `parse()` no longer fills the missing `type` / `default` on the
-  objects you return. `cleanValue()` receives a `Column`.
-- **`bool` columns** yield real booleans (`true` / `false`) instead of `1` / `0`.
-- **Parameter name**: `parse(string $path)` (was `$tmpfile`): only named-argument calls change.
+### If you override `cleanValue()`
+
+Its signature is `cleanValue(string $value, Column $column): mixed`. It receives the trimmed text of the cell
+for every type (an int or a bool for those types in 1.x) and returns the value of the column. Compare
+`$column->type` with a `ColumnType`.
+
+### Also in 2.0.0
+
+- `parse(string $path)`: the parameter was `$tmpfile`. Only a call that names it changes.
+- `declare(strict_types=1)`. It applies to the package's own code: how your code calls it does not
+  change.
+- PHPUnit 13 for the package's own tests.

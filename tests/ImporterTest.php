@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 /**
  * (c) Joffrey Demetz <joffrey.demetz@gmail.com>
  *
@@ -9,6 +11,8 @@
 
 namespace JDZ\Importer\Tests;
 
+use JDZ\Importer\Column;
+use JDZ\Importer\ColumnType;
 use JDZ\Importer\Importer;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PhpOffice\PhpSpreadsheet\IOFactory;
@@ -17,6 +21,8 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PhpOffice\PhpSpreadsheet\Style\NumberFormat;
 use PHPUnit\Framework\TestCase;
 
+#[CoversClass(Column::class)]
+#[CoversClass(ColumnType::class)]
 #[CoversClass(Importer::class)]
 class ImporterTest extends TestCase
 {
@@ -107,7 +113,7 @@ class ImporterTest extends TestCase
         $rows = $importer->parse($path);
 
         $this->assertSame('Doe', $rows[0]['name']);
-        $this->assertSame(1, $rows[0]['active']);
+        $this->assertTrue($rows[0]['active']);
         $this->assertSame('https://example.com', $rows[0]['website']);
         $this->assertSame(42, $rows[0]['age']);
     }
@@ -132,7 +138,7 @@ class ImporterTest extends TestCase
 
         $rows = $importer->parse($path);
 
-        $this->assertSame([1, 1, 1, 0, 0], array_column($rows, 'flag'));
+        $this->assertSame([true, true, true, false, false], array_column($rows, 'flag'));
     }
 
     public function testUrlForcesHttps(): void
@@ -394,6 +400,64 @@ class ImporterTest extends TestCase
         $this->assertSame([], (new Importer())->parse($path));
     }
 
+    /**
+     * 2.0.0: a column is a Column, or an object whose type is a name or a ColumnType; the
+     * objects given are left as they are (their missing type and default were filled in).
+     */
+    public function testEveryFormOfAColumnGivesTheSame(): void
+    {
+        $path = $this->sheetFile([['a', 'b', 'c', 'd'], ['1', '1', '1', null]]);
+
+        $plain = (object) ['field' => 'd'];
+        $importer = new class ($plain) extends Importer {
+            public function __construct(private object $plain) {}
+
+            protected function getColumns(): array
+            {
+                return [
+                    new Column('a', ColumnType::Bool),
+                    (object) ['field' => 'b', 'type' => 'bool'],
+                    (object) ['field' => 'c', 'type' => ColumnType::Bool],
+                    $this->plain,
+                ];
+            }
+        };
+
+        $this->assertSame([['a' => true, 'b' => true, 'c' => true, 'd' => '']], $importer->parse($path));
+        $this->assertEquals((object) ['field' => 'd'], $plain);
+    }
+
+    /** 2.0.0: it was read as text, unnoticed */
+    public function testAnUnknownColumnTypeIsRefused(): void
+    {
+        $this->expectException(\ValueError::class);
+        $this->expectExceptionMessage('Unknown type "entier" for the column "age", expected one of string, int, bool, url, date');
+
+        Column::from((object) ['field' => 'age', 'type' => 'entier']);
+    }
+
+    public function testAColumnWithoutAFieldIsRefused(): void
+    {
+        $this->expectException(\ValueError::class);
+        $this->expectExceptionMessage('A column needs a field name');
+
+        Column::from((object) ['type' => 'int']);
+    }
+
+    /** 2.0.0: a subclass changes the value of a column in cleanValue() */
+    public function testASubclassCanChangeAValue(): void
+    {
+        $path = $this->sheetFile([['name'], ['doe']]);
+
+        $importer = new class extends Importer {
+            protected function cleanValue(string $value, Column $column): mixed
+            {
+                return strtoupper((string) parent::cleanValue($value, $column));
+            }
+        };
+
+        $this->assertSame([['name' => 'DOE']], $importer->parse($path));
+    }
 
     private static function dayImporter(): Importer
     {
