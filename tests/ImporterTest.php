@@ -96,10 +96,10 @@ class ImporterTest extends TestCase
             protected function getColumns(): array
             {
                 return [
-                    (object)['field' => 'name'],
-                    (object)['field' => 'active', 'type' => 'bool'],
-                    (object)['field' => 'website', 'type' => 'url'],
-                    (object)['field' => 'age', 'type' => 'int'],
+                    (object) ['field' => 'name'],
+                    (object) ['field' => 'active', 'type' => 'bool'],
+                    (object) ['field' => 'website', 'type' => 'url'],
+                    (object) ['field' => 'age', 'type' => 'int'],
                 ];
             }
         };
@@ -126,7 +126,7 @@ class ImporterTest extends TestCase
         $importer = new class extends Importer {
             protected function getColumns(): array
             {
-                return [(object)['field' => 'flag', 'type' => 'bool']];
+                return [(object) ['field' => 'flag', 'type' => 'bool']];
             }
         };
 
@@ -150,8 +150,8 @@ class ImporterTest extends TestCase
             protected function getColumns(): array
             {
                 return [
-                    (object)['field' => 'id'],
-                    (object)['field' => 'site', 'type' => 'url'],
+                    (object) ['field' => 'id'],
+                    (object) ['field' => 'site', 'type' => 'url'],
                 ];
             }
         };
@@ -180,7 +180,7 @@ class ImporterTest extends TestCase
         $importer = new class extends Importer {
             protected function getColumns(): array
             {
-                return [(object)['field' => 'site', 'type' => 'url']];
+                return [(object) ['field' => 'site', 'type' => 'url']];
             }
         };
 
@@ -208,8 +208,8 @@ class ImporterTest extends TestCase
             protected function getColumns(): array
             {
                 return [
-                    (object)['field' => 'id'],
-                    (object)['field' => 'day', 'type' => 'date'],
+                    (object) ['field' => 'id'],
+                    (object) ['field' => 'day', 'type' => 'date'],
                 ];
             }
         };
@@ -252,8 +252,8 @@ class ImporterTest extends TestCase
             protected function getColumns(): array
             {
                 return [
-                    (object)['field' => 'id'],
-                    (object)['field' => 'day', 'type' => 'date', 'default' => '31/01/2024'],
+                    (object) ['field' => 'id'],
+                    (object) ['field' => 'day', 'type' => 'date', 'default' => '31/01/2024'],
                 ];
             }
         };
@@ -273,8 +273,8 @@ class ImporterTest extends TestCase
             protected function getColumns(): array
             {
                 return [
-                    (object)['field' => 'name'],
-                    (object)['field' => 'role', 'default' => 'member'],
+                    (object) ['field' => 'name'],
+                    (object) ['field' => 'role', 'default' => 'member'],
                 ];
             }
         };
@@ -401,8 +401,8 @@ class ImporterTest extends TestCase
             protected function getColumns(): array
             {
                 return [
-                    (object)['field' => 'id'],
-                    (object)['field' => 'day', 'type' => 'date'],
+                    (object) ['field' => 'id'],
+                    (object) ['field' => 'day', 'type' => 'date'],
                 ];
             }
         };
@@ -446,7 +446,7 @@ class ImporterTest extends TestCase
 
         $this->assertSame(
             ['2024-03-05', '2024-03-05', '2024-03-05'],
-            array_column(self::dayImporter()->parse($path), 'day')
+            array_column(self::dayImporter()->parse($path), 'day'),
         );
     }
 
@@ -464,8 +464,8 @@ class ImporterTest extends TestCase
             protected function getColumns(): array
             {
                 return [
-                    (object)['field' => 'id'],
-                    (object)['field' => 'n', 'type' => 'int'],
+                    (object) ['field' => 'id'],
+                    (object) ['field' => 'n', 'type' => 'int'],
                 ];
             }
         };
